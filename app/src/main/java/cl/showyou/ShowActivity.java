@@ -95,6 +95,31 @@ public final class ShowActivity extends Activity implements Net.Listener, Monito
         if (r == null) r = prefs.getString("role", null);
         if (r == null) { chooseRole(); return; }
         start(r);
+        handle(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        handle(i);
+    }
+
+    private boolean pendingGame;
+
+    private void handle(Intent i) {
+        if (i == null || !i.getBooleanExtra("game", false) || !isEngine()) return;
+        i.removeExtra("game");
+        ui.postDelayed(this::gameMode, 300);
+    }
+
+    /**
+     * Modo juego: la pantalla de este teléfono pasa a ser una fuente y Show You se va detrás, para jugar arriba
+     * y manejar todo desde el panel de abajo. Sigue transmitiendo aunque no se vea.
+     */
+    private void gameMode() {
+        if (!Engine.hasProjection()) { pendingGame = true; askScreen(); return; }
+        Ui.toast(this, "Abre tu juego. Show You sigue trabajando detrás");
+        moveTaskToBack(true);
     }
 
     private boolean isEngine() { return MAIN.equals(role) || SOLO.equals(role); }
@@ -784,7 +809,10 @@ public final class ShowActivity extends Activity implements Net.Listener, Monito
         if (!it.has("fit")) it.put2("fit", "cover");
         op(J("itemAdd").put2("item", it));
         if ("screen".equals(it.optString("kind")) && isEngine() && !Engine.hasProjection()) askScreen();
-        if ("screen".equals(it.optString("kind")) && isPanel()) Ui.toast(this, "En el principal: ☰ › Capturar la pantalla");
+        if ("screen".equals(it.optString("kind")) && isPanel() && !stats.optBoolean("screen")) {
+            cmd("game");
+            Ui.toast(this, "Acepta la captura de pantalla en el principal");
+        }
     }
 
     private void addText(String text) {
@@ -1024,6 +1052,8 @@ public final class ShowActivity extends Activity implements Net.Listener, Monito
         controlsBox.addView(studioBtn, lpm(-1, dp(38), 0, dp(3), 0, dp(3)));
         transBtn = Ui.big(this, "Transición", 0xFF607D8B, this::transitionDialog);
         controlsBox.addView(transBtn, lpm(-1, dp(38), 0, dp(3), 0, dp(3)));
+        TextView game = Ui.big(this, "🎮 Modo juego", 0xFF6A1B9A, () -> { if (isEngine()) gameMode(); else cmd("game"); });
+        controlsBox.addView(game, lpm(-1, dp(38), 0, dp(3), 0, dp(3)));
         TextView set = Ui.big(this, "⚙ Ajustes de transmisión", Ui.GREEN, this::settingsDialog);
         controlsBox.addView(set, lpm(-1, dp(38), 0, dp(3), 0, dp(3)));
         lendInfo = Ui.label(this, "", 12, 0xFF2F7BE0);
@@ -1269,11 +1299,13 @@ public final class ShowActivity extends Activity implements Net.Listener, Monito
         ArrayList<Runnable> acts = new ArrayList<>();
         if (isEngine()) {
             boolean on = Engine.hasProjection();
+            items.add("🎮 Modo juego (juego aquí, controles " + (isSolo() ? "en la notificación)" : "abajo)"));
+            acts.add(this::gameMode);
             items.add(on ? "Dejar de capturar la pantalla" : "Capturar la pantalla de este teléfono");
             acts.add(() -> { if (on) cmd("stopScreen"); else askScreen(); });
         } else {
-            items.add("Capturar la pantalla del principal");
-            acts.add(() -> Ui.toast(this, "Se acepta en el principal: allá ☰ › Capturar la pantalla"));
+            items.add("🎮 Modo juego en el principal");
+            acts.add(() -> cmd("game"));
         }
         if (MAIN.equals(role)) {
             items.add("Mostrar/ocultar el panel en este teléfono");
@@ -1361,10 +1393,17 @@ public final class ShowActivity extends Activity implements Net.Listener, Monito
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (code == 9) {
+            boolean game = pendingGame;
+            pendingGame = false;
             if (result == RESULT_OK && data != null) {
                 LinkService.startProjection(this, result, data);
-                Ui.toast(this, "Capturando la pantalla");
-            }
+                if (game) ui.postDelayed(this::gameMode, 900);
+                else dialog().setTitle("Capturando la pantalla")
+                        .setMessage("La pantalla de este teléfono ya está en la escena al aire. Abre tu juego: "
+                                + (MAIN.equals(role) ? "desde el panel de abajo manejas escenas, audio y transmisión." : "Show You sigue detrás."))
+                        .setNegativeButton("Quedarme aquí", null)
+                        .setPositiveButton("Ir al juego", (d, w) -> moveTaskToBack(true)).show();
+            } else Ui.toast(this, "No se aceptó la captura de pantalla");
         } else if (code == 8 && result == RESULT_OK && data != null && data.getData() != null) {
             final Uri u = data.getData();
             new Thread(() -> importImage(u), "sy-imagen").start();

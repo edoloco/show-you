@@ -322,18 +322,24 @@ final class Engine implements AudioIn.Target {
             long now = SystemClock.uptimeMillis();
             nextAt += Math.max(1, 1000 / Math.max(1, fps));
             if (nextAt < now - 100) nextAt = now; // muy atrasado: se vuelve a sincronizar
-            boolean idle = !uiActive && enc == null && displays.isEmpty();
-            gl.postAtTime(this, idle ? now + 250 : nextAt);
+            gl.postAtTime(this, idle() ? now + 250 : nextAt);
         }
     };
+
+    /**
+     * Dormido solo si nadie mira ni se transmite. Si el panel de abajo está mirando o se captura la pantalla
+     * (modo juego: Show You queda detrás del juego), sigue trabajando.
+     */
+    private boolean idle() {
+        return !uiActive && enc == null && displays.isEmpty() && !wantThumbs && projection == null;
+    }
 
     private void frame() {
         Studio.Snap s = snap;
         if (s == null || progF == null) return;
         frameNo++;
         long now = System.nanoTime();
-        boolean idle = !uiActive && enc == null && displays.isEmpty();
-        if (idle) { sweep(true); return; } // nadie mira ni se transmite: se sueltan las cámaras
+        if (idle()) { sweep(true); return; } // nadie mira ni se transmite: se sueltan las cámaras
 
         if (!s.cur.equals(shownCur)) { // cambió la escena al aire: transición
             if (shownCur != null && s.transMs > 0 && !"cut".equals(s.transType) && s.scene(shownCur) != null) {
@@ -681,7 +687,9 @@ final class Engine implements AudioIn.Target {
 
         @Override void latch() {
             if (vdTexture == null) { ready = false; return; }
-            if (tex != screenTex) { tex = screenTex; cw = screenW; ch = screenH; }
+            tex = screenTex;
+            cw = screenW;
+            ch = screenH;
             if (!screenFresh) return;
             screenFresh = false;
             try {
@@ -791,10 +799,9 @@ final class Engine implements AudioIn.Target {
         if (p == null || vdisplay != null) return;
         try {
             android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-            int sw = dm.widthPixels, sh = dm.heightPixels;
-            float k = Math.min(1f, 1280f / Math.max(sw, sh));
-            screenW = Math.round(sw * k) & ~1;
-            screenH = Math.round(sh * k) & ~1;
+            int[] sz = screenSize();
+            screenW = sz[0];
+            screenH = sz[1];
             screenTex = Gl.oesTexture();
             vdTexture = new SurfaceTexture(screenTex);
             vdTexture.setDefaultBufferSize(screenW, screenH);
@@ -804,12 +811,51 @@ final class Engine implements AudioIn.Target {
             }, gl);
             vdisplay = p.createVirtualDisplay("Show You", screenW, screenH, dm.densityDpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, new Surface(vdTexture), null, gl);
+            // si el juego gira la pantalla, la captura cambia de forma con ella (si no, queda chica con barras)
+            DisplayManager dmgr = ctx.getSystemService(DisplayManager.class);
+            rotWatch = new DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int id) { }
+                @Override public void onDisplayRemoved(int id) { }
+                @Override public void onDisplayChanged(int id) { if (id == android.view.Display.DEFAULT_DISPLAY) resizeScreen(); }
+            };
+            dmgr.registerDisplayListener(rotWatch, gl);
+            main.post(() -> Control.screenStarted(ctx));
         } catch (Exception e) {
             stopScreen();
         }
     }
 
+    private DisplayManager.DisplayListener rotWatch;
+
+    /** Tamaño real de la pantalla (con barras del sistema), con el lado largo en 1280 como máximo. */
+    @SuppressWarnings("deprecation")
+    private int[] screenSize() {
+        android.graphics.Point p = new android.graphics.Point();
+        try {
+            ctx.getSystemService(DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY).getRealSize(p);
+        } catch (Exception e) {
+            android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            p.set(dm.widthPixels, dm.heightPixels);
+        }
+        float k = Math.min(1f, 1280f / Math.max(p.x, p.y));
+        return new int[]{Math.max(2, Math.round(p.x * k) & ~1), Math.max(2, Math.round(p.y * k) & ~1)};
+    }
+
+    private void resizeScreen() {
+        if (vdisplay == null || vdTexture == null) return;
+        int[] sz = screenSize();
+        if (sz[0] == screenW && sz[1] == screenH) return;
+        try {
+            vdTexture.setDefaultBufferSize(sz[0], sz[1]);
+            vdisplay.resize(sz[0], sz[1], ctx.getResources().getDisplayMetrics().densityDpi);
+            screenW = sz[0];
+            screenH = sz[1];
+        } catch (Exception ignored) { }
+    }
+
     private void stopScreen() {
+        if (rotWatch != null) try { ctx.getSystemService(DisplayManager.class).unregisterDisplayListener(rotWatch); } catch (Exception ignored) { }
+        rotWatch = null;
         if (vdisplay != null) try { vdisplay.release(); } catch (Exception ignored) { }
         vdisplay = null;
         if (vdTexture != null) try { vdTexture.release(); } catch (Exception ignored) { }

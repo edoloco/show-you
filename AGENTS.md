@@ -84,9 +84,18 @@ Un "OBS para Android": estudio de transmisión en vivo repartido en **dos teléf
 - `Crash` — guarda el último error y lo muestra al abrir con "Copiar detalle".
 - `Ui` — colores, cristal, panel naranja, botones, vúmetro, cerrar rojo.
 
+## Modo juego
+
+El juego va en el principal (arriba) y los controles en el extendido (abajo). `🎮 Modo juego` (Controles o ☰,
+en cualquiera de los dos) → `syCmd game` → el principal abre la pantalla con el extra `game`, pide la captura
+si falta y se va detrás (`moveTaskToBack`). Al empezar la captura, `Control.screenStarted` pone la fuente
+"Pantalla (juego)" de fondo en la escena al aire y manda a una esquina la cámara que estaba a pantalla completa.
+El motor no se duerme si el panel mira (`wantThumbs`) o si hay captura (`Engine.idle()`). La captura cambia de
+forma cuando el juego gira la pantalla (`DisplayListener` → `VirtualDisplay.resize`).
+
 ## Mensajes entre teléfonos (`t`)
 
-Panel → principal: `syOp {op}`, `syCmd {c}`, `syImg {name, d, op}`, `syHello`, `syCams {cams}`, `syPanel {on}`, `syQuit`.
+Panel → principal: `syOp {op}`, `syCmd {c}` (`live`, `stopLive`, `rec`, `stopRec`, `stopScreen`, `game`), `syImg {name, d, op}`, `syHello`, `syCams {cams}`, `syPanel {on}`, `syQuit`.
 Principal → panel: `syState {s}`, `syStat {s}`, `syThumb {d}`, `syCams {cams}`, `syMsg {msg}`, `syShow`,
 `syLend {cam}`, `syLendOff`, `syTune {zoom, torch}`, `syUpdate`, `syQuit`.
 

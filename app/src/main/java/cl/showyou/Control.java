@@ -88,8 +88,42 @@ final class Control {
             case "rec": e.startRec(); return e.recError;
             case "stopRec": e.stopRec(); return null;
             case "stopScreen": e.stopProjection(); return null;
+            case "game": { // modo juego: captura de pantalla (si falta) y Show You se va detrás del juego
+                android.content.Intent i = new android.content.Intent(c, ShowActivity.class).putExtra("game", true);
+                LinkService.startOrNotify(c, i, 22, "Show You · modo juego", "Toca para aceptar la captura de la pantalla");
+                return null;
+            }
         }
         return null;
+    }
+
+    /**
+     * Empezó la captura de pantalla: la escena al aire recibe la fuente "Pantalla" de fondo (si no la tiene),
+     * y la cámara que estaba a pantalla completa pasa a una esquina para no tapar el juego.
+     */
+    static void screenStarted(Context c) {
+        Studio st = Studio.get(c);
+        String cur = st.root.optString("cur");
+        JSONObject sc = st.scene(cur);
+        if (sc == null) return;
+        org.json.JSONArray items = sc.optJSONArray("items");
+        for (int i = 0; items != null && i < items.length(); i++)
+            if ("screen".equals(items.optJSONObject(i).optString("kind"))) return;
+        try {
+            for (int i = 0; items != null && i < items.length(); i++) {
+                JSONObject it = items.optJSONObject(i);
+                String k = it.optString("kind");
+                if (("cam".equals(k) || "rcam".equals(k)) && it.optDouble("w") > 0.98 && it.optDouble("h") > 0.98)
+                    op(c, new JSONObject().put("t", "itemSet").put("scene", cur).put("id", it.optString("id"))
+                            .put("p", new JSONObject().put("x", 0.67).put("y", 0.66).put("w", 0.3).put("h", 0.3)), false);
+            }
+            JSONObject scr = new JSONObject().put("kind", "screen").put("name", "Pantalla (juego)").put("fit", "contain")
+                    .put("x", 0).put("y", 0).put("w", 1).put("h", 1);
+            op(c, new JSONObject().put("t", "itemAdd").put("scene", cur).put("item", scr), false);
+            String id = st.root.optString("sel");
+            op(c, new JSONObject().put("t", "itemMove").put("scene", cur).put("id", id).put("to", 0), false); // de fondo
+        } catch (Exception ignored) { }
+        tell("Pantalla capturada: ya está en la escena al aire");
     }
 
     /** Imagen que llega del panel (o elegida aquí): queda en files/imagenes. */
