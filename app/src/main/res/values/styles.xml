@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema" parent="@android:style/Theme.Material.Light.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:colorAccent">#2FA866</item>
+        <item name="android:colorPrimary">#F57C1F</item>
+    </style>
+    <color name="fondo">#15191D</color>
+    <color name="icono_fondo">#15191D</color>
+</resources>
